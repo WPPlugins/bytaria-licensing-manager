@@ -1,0 +1,13 @@
+<?php
+/**
+ * Configured PHP client factory. Requires your own secure transport and storage.
+ * SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Indrek Rääk
+ */
+if ( ! class_exists( '\Bytaria\LicensingSDK\V017\Client', false ) ) {
+	require_once __DIR__ . '/sdk/src/Client.php';
+}
+
+function @@PREFIX@@_blm_client( \Bytaria\LicensingSDK\V017\Storage $storage, callable $transport, string $identity ): \Bytaria\LicensingSDK\V017\Client {
+	return new \Bytaria\LicensingSDK\V017\Client( $storage, $transport, @@ROOT@@, @@PRODUCT@@, $identity, 172800, null, @@INTERVAL@@ );
+}

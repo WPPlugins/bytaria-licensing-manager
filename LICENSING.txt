@@ -1,0 +1,22 @@
+Bytaria Licensing Manager 1.0.1 — licensing scope
+
+The server/plugin as a whole is distributed under GPL-2.0-or-later.
+Copyright (c) 2026 Indrek Rääk, to the extent copyright subsists in his original contributions. Bytaria is the product brand.
+See LICENSE.txt and the main plugin header. All previously granted GPL
+rights remain unchanged.
+
+The following reusable portions are separately available under the MIT
+License (copyright (c) 2026 Indrek Rääk; full text in integration-sdk/LICENSE.txt):
+- integration-sdk/ (including README and copyable examples)
+- integration-templates/ (both PHP source templates and both guides)
+- client-contract.txt
+- The copyable setup and entitlement guard examples displayed by the
+  Integration Wizard, as copied by developers (not the GPL wizard implementation).
+- Generated integration bundles (all files in the exported folder, including
+  configured adapter, SDK, guide and contract; licence text at bundle root).
+
+Preserve the MIT copyright and permission notice in redistributed copies or
+substantial portions. This permission covers only the specified Bytaria
+material; it does not license or claim ownership of a developer's own software,
+or override independent GPL or other licence obligations of that software.
+The server and its other files remain GPL-2.0-or-later.

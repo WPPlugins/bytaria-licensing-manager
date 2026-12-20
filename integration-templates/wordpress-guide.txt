@@ -1,0 +1,131 @@
+BYTARIA LICENSING MANAGER — WORDPRESS GUIDED INTEGRATION
+
+This is a source bundle, NOT an installable WordPress plugin.
+The generated bundle, including SDK, adapter, guide and client contract, is MIT (see LICENSE.txt). Preserve the copyright and permission notice. Your own software is not relicensed by this integration; comply with its independent obligations. Do not use this to gate functionality included in a
+WordPress.org directory plugin. Keep the separately distributed licensed product
+and its integration independent from any freely available edition.
+
+1. Prepare a copy of your plugin; keep the original and a backup.
+   Copy the entire @@PREFIX@@-blm-integration directory into the main plugin's
+   directory. Keep this folder name for subsequent updates. Add these lines
+   at top level in the main plugin file (after the closing brace of the
+   existing ABSPATH guard, not inside it):
+
+   require_once __DIR__ . '/@@PREFIX@@-blm-integration/license.php';
+   @@PREFIX@@_blm_register( __FILE__ );
+
+   Check that the chosen prefix is unique in your project and other installed
+   plugins. Use the text domain declared in the main plugin PHP header; if absent, check the plugin slug and translation calls. The generated
+   adapter provides a Tools > License: @@PRODUCT_LABEL@@ screen. It does NOT
+   modify your software or decide what functionality is licensed.
+
+   Updating an existing integration: back up the target plugin and its state,
+   deactivate the target WordPress plugin (this does not release its license),
+   then replace the entire generated integration directory as one complete
+   bundle. Preserve the prefix, authority, product, site identity, option name
+   and configuration-held encryption secrets. Do not delete the live directory
+   while the target plugin is active or mix files from different SDK releases.
+   Verify license.php and sdk/ are present before reactivating the target plugin.
+   Confirm existing credentials and entitlement in staging; do not clear saved
+   credentials unless the old activation has been reconciled.
+
+2. Scope: @@SCOPE@@
+   Find every protected execution boundary. For example, inside a licensed
+   shortcode callback or other function, before performing any paid work:
+
+   if ( ! @@PREFIX@@_blm_allowed() ) {
+       return esc_html__( 'License required', '@@DOMAIN@@' );
+   }
+
+   For a REST callback, preserve its normal authentication/permission_callback.
+   Insert this inside the route callback, before licensed work:
+
+   if ( ! @@PREFIX@@_blm_allowed() ) {
+       return new WP_Error(
+           'license_required',
+           __( 'License required', '@@DOMAIN@@' ),
+           array( 'status' => 403 )
+       );
+   }
+
+   Do not insert this at file level or replace the permission callback.
+   For AJAX, check your existing nonce and capability first, then return an
+   appropriate wp_send_json_error() with 403. For cron, skip licensed work if
+   the gate fails. Keep license settings, data export and customer data accessible.
+   For a modular plugin, load the generated adapter once from the main entry
+   file. Register the licensing UI even when entitlement is denied. In classes
+   or namespaces call the global function \@@PREFIX@@_blm_allowed(). Do not
+   put a top-level early return before registering deactivation, renewal UI,
+   cleanup or customer data export. Keep the existing authentication in place.
+
+   Example inside an authorized AJAX callback, AFTER nonce and capability checks:
+   if ( ! @@PREFIX@@_blm_allowed() ) {
+       wp_send_json_error( array( 'code' => 'license_required' ), 403 );
+   }
+
+   Example at the start of a scheduled licensed job:
+   if ( ! @@PREFIX@@_blm_allowed() ) {
+       return;
+   }
+
+   Never rely solely on hiding menus, JavaScript, or a cached status value.
+   Exclude all protected output from full-page/CDN caching BEFORE cache lookup.
+   The generated adapter cannot discover or configure your cache for you.
+
+3. Use a disposable client site, ideally separate from the licensing authority.
+   ZIP the original plugin folder that directly contains its main PHP file
+   and the full @@PREFIX@@-blm-integration folder; not the outer extraction
+   directory. Install the modified plugin ZIP using Plugins > Add New >
+   Upload Plugin. Do not install the SDK ZIP alone. Open Tools > License: @@PRODUCT_LABEL@@ over HTTPS.
+   Before using the license screen, generate a unique 32-byte random secret
+   on the client installation (for example: php -r "echo bin2hex(random_bytes(32)), PHP_EOL;").
+   In wp-config.php, before WordPress loads, define BYTARIA_LICENSE_STORAGE_KEY
+   as that 64-character hexadecimal string. If the constant already exists,
+   preserve it; never ship a shared secret in your product. Back it up separately.
+   Verify the product and server shown. With no license key, licensed functions must
+   refuse access. In BLM, issue a dedicated test key for @@PRODUCT_LABEL@@, with
+   one activation slot. Enter it in the new license screen; do not embed keys in
+   source or share them in logs. The key must enable only the intended features.
+
+4. Test suspension, reactivation, revocation (irreversible), deactivation,
+   reactivation of a released slot, wrong product, activation limit, expiry and
+   renewal. Use Validate now for a fresh check; cooldown/backoff may prevent it.
+   Test all REST/AJAX/frontend/background paths, not just the screen. Verify
+   normal functionality and data before and after each transition.
+   Test the anonymous frontend separately and disable caching on test output.
+   Verify a temporary outage respects the last verified expiry and bounded grace;
+   a never-activated product must never gain entitlement from an outage.
+   Test two integrated products together and updates preserving state.
+
+5. Troubleshoot: client_unavailable means check root, product, site URL and
+   local SDK configuration; storage_or_lock_unavailable means investigate
+   database/lock support. authority_unavailable means inspect HTTPS, WordPress
+   REST routing, transport and server logs. invalid_license means check the key
+   and product. invalid_activation means verify the installation and activation
+   slot; release/reconcile before clearing credentials. license_inactive,
+   license_revoked and license_expired are authoritative denials. A local status
+   snapshot is not a live check. Do not remove entitlement checks to hide errors.
+
+6. Read sdk/README.md and client-contract.txt before shipping. Client state
+   is encrypted using AES-256-GCM; OpenSSL and configuration-held key material
+   are required. A dedicated BYTARIA_LICENSE_STORAGE_KEY must be configured
+   before first use. Keep secrets separate from
+   database backups; do not rotate them or rename the option/table without
+   first releasing/reconciling the activation. Existing plaintext state is
+   migrated under lock and active grants must be verified again. Older SDKs
+   cannot read the encrypted state. Test your integration on an independent
+   staging site and verify compatibility with your supported environments.
+   The built-in cron relies on WordPress scheduling and site traffic; use a
+   reliable cron runner on idle sites. Release credentials before changing the
+   authority, identity, product, or prefix. Do not ship test keys or fixture code.
+   This adapter targets individual WordPress sites, not certified multisite
+   network activation. Use a separate production review for your architecture.
+
+Expiry reminders: the adapter shows local expiry notices to administrators. To add a public HTTPS renewal URL, register a filter for @@PREFIX@@_blm_renewal_url returning your renewal page URL. Do not include credentials. No email is sent. Test notice levels and renewal synchronization. Update the generated adapter and SDK together without changing the prefix or option identity.
+
+Automatic validation: configured for @@MINUTES@@ minutes. The publisher controls this
+interval in generated source. Distribute the updated bundle with the same prefix
+and product identity to change it. One minute is for testing; daily is recommended
+for typical production use. Successful checks are spread with earlier jitter;
+known expiry and Retry-After are still enforced. WordPress cron depends on traffic
+or real system cron; general PHP applications must schedule check() themselves.

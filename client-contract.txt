@@ -1,0 +1,95 @@
+Bytaria Licensing Manager 1.0.1 client contract (REST blmf/v1)
+==================================================
+
+SPDX-License-Identifier: MIT
+Copyright (c) 2026 Indrek Rääk. See integration-sdk/LICENSE.txt in the
+server distribution, or LICENSE.txt at the root of the generated bundle.
+
+Use the authority site's HTTPS REST URL for POST requests under blmf/v1.
+Send application/json with license_key, product (slug), site_url, and,
+where required, activation_token. Never send credentials in the URL,
+logs, analytics, or redirects. Do not forward credentials to another origin.
+
+Activation and recovery
+-----------------------
+Before the first request generate 32 bytes using the operating system CSPRNG,
+encode them as 64 hex digits and persist them securely with the pending request.
+Send that value as activation_token on /activate. Use the same key, product,
+canonical site identity and token for every retry of that logical activation.
+HTTP 200 returns success, activation_token, expires_at and check_after_seconds.
+An exact replay can also return replayed:true. A conflicting secret for the same
+site returns 409 already_activated and leaves its original token unchanged.
+A legacy activation may omit the token and receive a generated token. That
+legacy request cannot recover a token after loss of a successful response.
+Use the administrator release workflow if the original token cannot be recovered.
+
+Client storage security (SDK 0.1.7)
+-----------------------------------
+The WordPress adapter encrypts the complete local state with AES-256-GCM and
+a dedicated configuration-held BYTARIA_LICENSE_STORAGE_KEY. Existing plaintext state migrates under lock, keeping
+the activation token; active legacy grants require fresh validation. Keep the
+key source, option and table stable. For key loss, reconcile the slot before
+explicitly clearing local credentials. Do not downgrade an encrypted option.
+General PHP clients must supply equivalent secure storage and key management.
+See the SDK README for prerequisites, key rotation and limitations.
+
+Validation and entitlement
+--------------------------
+Send the same fields, including token, to /validate. HTTP 200 with valid:true
+updates the last verified entitlement. expires_at is UTC or null. Independently
+enforce a known expiry. For clients using the server hint, schedule the next check no later than
+check_after_seconds, currently at most one hour. SDK 0.1.7 also supports an
+explicit publisher interval of 60–86400 seconds instead of that hint.
+Known expiry, authoritative denials and Retry-After still apply.
+Do not extend grace indefinitely or beyond a previously known scheduled expiry.
+
+* 403 license_revoked: permanent and authoritative for the matched credentials.
+  Stop license-dependent operations, including client-side licensed behavior, on receipt.
+* 403 license_inactive: suspension. Stop license-dependent operations while suspended.
+  A later successful validation may re-enable them.
+* 403 license_expired: stop license-dependent operations. A valid renewal can restore them.
+* 403 invalid_license, invalid_token, invalid_activation: credentials or site
+  identity are unrecognized. Check endpoint, product and stored credentials.
+  Prompt for reconciliation. Do not label this response a refund or revocation.
+* 403 https_required; 400 invalid_request or rest_invalid_json: fix configuration
+  or input. Retrying unchanged input is not useful.
+* 409 already_activated or activation_limit: resolve an existing activation or
+  release an authorized slot. Do not generate a new key or overwrite a token.
+* 429 rate_limited; 503 database_busy, database_unavailable, limiter_unavailable,
+  schema_unavailable, or commit_unknown; 500 database_error; timeout, malformed
+  response, proxy outage or transport failure: no authoritative entitlement
+  decision. Honor Retry-After where sent and use exponential backoff with jitter.
+  Preserve last verified access during the configured bounded offline grace.
+  Recommended default maximum grace is 48 hours from the last verified success,
+  capped by known expiry. A never-verified license has no offline entitlement.
+  After grace, suspend license-dependent execution and continue retrying.
+
+Never delete customer data or configuration as part of enforcement. Do not
+block data export. An explicit authoritative denial supersedes offline grace.
+Offline installations can only learn of revocation at their next successful
+communication. A response from an unrelated site is not authority for this key.
+
+Deactivation and site changes
+-----------------------------
+Send the old site identity and its token to /deactivate. A 200 with deactivated
+confirms release. If the response was lost, retry with the same credentials.
+An invalid_activation response means the token no longer matches a slot.
+Retain diagnostic state until the outcome is reconciled. Use admin release if
+the old identity or key was lost. Activate a new site identity with a fresh
+persisted activation secret. A site URL is an identifier, not proof of domain
+control. HTTP and HTTPS, non-default ports and different subdirectories can be
+distinct identities.
+
+Admin operation recovery
+------------------------
+Save the recovery reference shown in the issue or replacement form before
+submission. Resubmit the same operation reference and inputs or use Recover
+current key under Licenses. An administrator can recover a committed key only while it matches the
+current non-revoked license. A superseded or revoked key is not returned.
+Conflicting intent for the same operation reference is rejected. New credentials use an authenticated encrypted recovery vault. Issuance, replacement and recovery require its original separately configured secret. Records without an encrypted vault entry cannot be reconstructed. Reconcile existing activations before explicitly replacing a lost key.
+Existing key/token validation remains independent of the recovery secret.
+Create a full .blmf backup or consistent licensing database backup, and save the original recovery secret separately. See docs/operations-guide.txt for setup,
+portable restoration. The JSON snapshot excludes the
+vault and secret. Never replace a key merely because recovery is unavailable
+without first reconciling the license and understanding the impact.
+Treat recovery references and all credential material as sensitive.

@@ -1,0 +1,199 @@
+<?php
+/**
+ * Generated BLM WordPress integration adapter. Review before distributing.
+ * SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Indrek Rääk
+ * Load from your main plugin file; never install this directory as a plugin.
+ */
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+require_once __DIR__ . '/sdk/bootstrap-wordpress.php';
+
+/** Return a client bound to this product and installation. */
+function @@PREFIX@@_blm_client() {
+	try {
+		return new \Bytaria\LicensingSDK\V017\Client(
+			new \Bytaria\LicensingSDK\V017\WordPressStorage( '@@PREFIX@@_blm_state' ),
+			new \Bytaria\LicensingSDK\V017\WordPressTransport(),
+			@@ROOT@@,
+			@@PRODUCT@@,
+			home_url( '/' ),
+			172800,
+			null,
+			@@INTERVAL@@
+		);
+	} catch ( \Throwable $error ) {
+		// Never expose credentials or exception details.
+		return null;
+	}
+}
+
+/** Call before EVERY licensed execution path, after ordinary authorization. */
+function @@PREFIX@@_blm_allowed(): bool {
+	$client = @@PREFIX@@_blm_client();
+	return $client && true === $client->check()['entitled'];
+}
+
+/** Call once from the main plugin file, passing that file's __FILE__. */
+function @@PREFIX@@_blm_register( string $main_file ): void {
+	add_action( 'admin_menu', static function () {
+		add_management_page(
+			__( 'Software license', '@@DOMAIN@@' ),
+			/* translators: %s: product slug. */
+			sprintf( __( 'License: %s', '@@DOMAIN@@' ), @@PRODUCT@@ ),
+			'manage_options',
+			'@@PREFIX@@_blm_license',
+			'@@PREFIX@@_blm_page'
+		);
+	} );
+	add_action( 'admin_post_@@PREFIX@@_blm_license', '@@PREFIX@@_blm_action' );
+	add_action( 'admin_notices', '@@PREFIX@@_blm_expiry_notice' );
+	add_filter( 'cron_schedules', static function ( $schedules ) {
+		$schedules['@@PREFIX@@_blm_interval_@@CRON@@'] = array(
+			'interval' => @@CRON@@,
+			'display'  => __( 'Periodic license check', '@@DOMAIN@@' ),
+		);
+		return $schedules;
+	} );
+	// Also schedules after an update to an already-active plugin. No remote call here.
+	add_action( 'init', static function () {
+		// Reschedule old adapters or a changed publisher interval without clearing credentials.
+		$scheduled = wp_get_schedule( '@@PREFIX@@_blm_check' );
+		if ( $scheduled && '@@PREFIX@@_blm_interval_@@CRON@@' !== $scheduled ) {
+			wp_clear_scheduled_hook( '@@PREFIX@@_blm_check' );
+		}
+		if ( ! wp_next_scheduled( '@@PREFIX@@_blm_check' ) ) {
+			wp_schedule_event( time() + random_int( 1, @@CRON@@ ), '@@PREFIX@@_blm_interval_@@CRON@@', '@@PREFIX@@_blm_check' );
+		}
+	} );
+	add_action( '@@PREFIX@@_blm_check', static function () {
+		$client = @@PREFIX@@_blm_client();
+		if ( $client ) {
+			$client->check();
+		}
+	} );
+	register_deactivation_hook( $main_file, static function () {
+		// Preserve credentials and data. A plugin deactivation is not a license release.
+		wp_clear_scheduled_hook( '@@PREFIX@@_blm_check' );
+	} );
+}
+
+/** Render a single reminder per product/page; never request remote validation here. */
+function @@PREFIX@@_blm_expiry_notice(): void {
+	static $shown = false;
+	if ( $shown || ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	$shown = true;
+	$client = @@PREFIX@@_blm_client();
+	$reminder = $client ? $client->expiry_reminder() : array();
+	$level = $reminder['level'] ?? 'none';
+	if ( ! in_array( $level, array( 'info', 'warning', 'urgent', 'expired' ), true ) ) {
+		return;
+	}
+	if ( 'expired' === $level ) {
+		/* translators: %s: product slug. */
+		$message = sprintf( __( '%s: the last available license information indicates expiry. Check the license status and renew if needed.', '@@DOMAIN@@' ), @@PRODUCT@@ );
+	} else {
+		$days = $reminder['days'];
+		/* translators: 1: product slug; 2: remaining days (rounded up). */
+		$message = sprintf( _n( '%1$s: the last verified license expiry is within %2$d day.', '%1$s: the last verified license expiry is within %2$d days.', $days, '@@DOMAIN@@' ), @@PRODUCT@@, $days );
+	}
+	$css = 'info' === $level ? 'notice-info' : ( in_array( $level, array( 'urgent', 'expired' ), true ) ? 'notice-error' : 'notice-warning' );
+	// The vendor may provide a public HTTPS renewal page; no customer credentials are appended.
+	$url = apply_filters( '@@PREFIX@@_blm_renewal_url', '' );
+	$parts = is_string( $url ) && strlen( $url ) <= 2048 && filter_var( $url, FILTER_VALIDATE_URL ) ? wp_parse_url( $url ) : false;
+	$renewal = is_array( $parts ) && 'https' === ( $parts['scheme'] ?? '' ) && ! empty( $parts['host'] ) && ! isset( $parts['user'] ) && ! isset( $parts['pass'] ) ? esc_url( $url, array( 'https' ) ) : '';
+	echo '<div class="notice ' . esc_attr( $css ) . '"><p>' . esc_html( $message ) . ' ';
+	if ( '' !== $renewal ) {
+		echo '<a href="' . esc_url( $renewal ) . '">' . esc_html__( 'Renew license', '@@DOMAIN@@' ) . '</a> · ';
+	}
+	echo '<a href="' . esc_url( admin_url( 'tools.php?page=@@PREFIX@@_blm_license' ) ) . '">' . esc_html__( 'Manage license', '@@DOMAIN@@' ) . '</a></p></div>';
+}
+
+/** Use a capability and nonce for every credential action. */
+function @@PREFIX@@_blm_action(): void {
+	if ( ! current_user_can( 'manage_options' ) || ! is_ssl() ) {
+		wp_die( esc_html__( 'Administrator access over HTTPS is required.', '@@DOMAIN@@' ), '', array( 'response' => 403 ) );
+	}
+	check_admin_referer( '@@PREFIX@@_blm_license' );
+	nocache_headers();
+	$operation = isset( $_POST['@@PREFIX@@_blm_operation'] ) && is_string( $_POST['@@PREFIX@@_blm_operation'] ) ? sanitize_key( wp_unslash( $_POST['@@PREFIX@@_blm_operation'] ) ) : '';
+	$client    = @@PREFIX@@_blm_client();
+	$result    = array( 'code' => 'client_unavailable' );
+	if ( $client ) {
+		switch ( $operation ) {
+			case 'activate':
+				$key = isset( $_POST['@@PREFIX@@_blm_key'] ) && is_string( $_POST['@@PREFIX@@_blm_key'] ) ? sanitize_text_field( wp_unslash( $_POST['@@PREFIX@@_blm_key'] ) ) : '';
+				$result = $client->activate( $key );
+				break;
+			case 'validate':
+				$result = $client->validate_now();
+				break;
+			case 'deactivate':
+				$result = $client->deactivate();
+				break;
+			case 'forget':
+				$confirmed = isset( $_POST['@@PREFIX@@_blm_confirm'] ) && is_string( $_POST['@@PREFIX@@_blm_confirm'] ) && '1' === sanitize_text_field( wp_unslash( $_POST['@@PREFIX@@_blm_confirm'] ) );
+				$result    = $client->forget_after_reconciliation( $confirmed );
+				break;
+			default:
+				wp_die( esc_html__( 'Invalid licensing operation.', '@@DOMAIN@@' ), '', array( 'response' => 400 ) );
+		}
+	}
+	// Only a safe machine result code is retained; no credentials in redirects or logs.
+	set_transient( '@@PREFIX@@_blm_result_' . get_current_user_id(), sanitize_key( $result['code'] ), 60 );
+	wp_safe_redirect( admin_url( 'tools.php?page=@@PREFIX@@_blm_license' ) );
+	exit;
+}
+
+/** Starter activation and diagnostic screen. Customize presentation for your product. */
+function @@PREFIX@@_blm_page(): void {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	$client = @@PREFIX@@_blm_client();
+	$status = $client ? $client->status() : array( 'entitled' => false, 'code' => 'client_unavailable' );
+	$result = get_transient( '@@PREFIX@@_blm_result_' . get_current_user_id() );
+	if ( is_string( $result ) ) {
+		delete_transient( '@@PREFIX@@_blm_result_' . get_current_user_id() );
+	}
+	?>
+	<div class="wrap">
+		<h1><?php esc_html_e( 'Software license', '@@DOMAIN@@' ); ?></h1>
+		<p><?php esc_html_e( 'Product:', '@@DOMAIN@@' ); ?> <code><?php echo esc_html( @@PRODUCT@@ ); ?></code></p>
+		<p><?php esc_html_e( 'Licensing server:', '@@DOMAIN@@' ); ?> <code dir="ltr"><?php echo esc_html( @@ROOT@@ ); ?></code></p>
+		<p><?php esc_html_e( 'Installation identity:', '@@DOMAIN@@' ); ?> <code dir="ltr"><?php echo esc_html( home_url( '/' ) ); ?></code></p>
+		<p><?php esc_html_e( 'Local licensing status:', '@@DOMAIN@@' ); ?> <?php echo $status['entitled'] ? esc_html__( 'Enabled', '@@DOMAIN@@' ) : esc_html__( 'Restricted', '@@DOMAIN@@' ); ?> (<code><?php echo esc_html( $status['code'] ); ?></code>)</p>
+		<p><?php esc_html_e( 'Last verified expiry (UTC):', '@@DOMAIN@@' ); ?> <code><?php echo isset( $status['expires_at'] ) ? esc_html( gmdate( 'Y-m-d H:i:s', $status['expires_at'] ) ) : esc_html__( 'No dated expiry available', '@@DOMAIN@@' ); ?></code></p>
+		<?php if ( is_string( $result ) ) : ?>
+			<p role="status"><?php esc_html_e( 'Last action:', '@@DOMAIN@@' ); ?> <code><?php echo esc_html( $result ); ?></code></p>
+		<?php endif; ?>
+		<p><?php esc_html_e( 'Automatic validation interval (minutes):', '@@DOMAIN@@' ); ?> <code>@@MINUTES@@</code></p>
+		<?php if ( ! empty( $status['next_check'] ) && ! in_array( $status['state'] ?? '', array( 'revoked', 'reconcile', 'releasing' ), true ) ) : ?>
+			<p><?php esc_html_e( 'Next check due (UTC):', '@@DOMAIN@@' ); ?> <code><?php echo esc_html( gmdate( 'Y-m-d H:i:s', $status['next_check'] ) ); ?></code></p>
+		<?php endif; ?>
+		<?php if ( 'storage_or_lock_unavailable' === $status['code'] ) : ?>
+			<p role="alert"><?php esc_html_e( 'License storage is unavailable. Check OpenSSL, database locks and the original encryption key in the installation configuration. Do not clear credentials until the activation has been reconciled.', '@@DOMAIN@@' ); ?></p>
+		<?php endif; ?>
+		<p><?php esc_html_e( 'This is a local snapshot. Use Validate now to request a fresh decision; cooldown and retry limits still apply.', '@@DOMAIN@@' ); ?></p>
+		<?php if ( ! is_ssl() ) : ?>
+			<p role="alert"><?php esc_html_e( 'Open this administration page over HTTPS before entering a license key.', '@@DOMAIN@@' ); ?></p>
+		<?php else : ?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+				<?php wp_nonce_field( '@@PREFIX@@_blm_license' ); ?>
+				<input type="hidden" name="action" value="@@PREFIX@@_blm_license">
+				<p><label for="@@PREFIX@@_blm_key"><?php esc_html_e( 'License key', '@@DOMAIN@@' ); ?></label><br>
+				<input class="regular-text" id="@@PREFIX@@_blm_key" name="@@PREFIX@@_blm_key" type="password" autocomplete="off" maxlength="32"></p>
+				<button class="button button-primary" name="@@PREFIX@@_blm_operation" value="activate"><?php esc_html_e( 'Activate / retry', '@@DOMAIN@@' ); ?></button>
+				<button class="button" name="@@PREFIX@@_blm_operation" value="validate"><?php esc_html_e( 'Validate now', '@@DOMAIN@@' ); ?></button>
+				<button class="button" name="@@PREFIX@@_blm_operation" value="deactivate"><?php esc_html_e( 'Deactivate / retry', '@@DOMAIN@@' ); ?></button>
+				<p><label><input type="checkbox" name="@@PREFIX@@_blm_confirm" value="1"> <?php esc_html_e( 'I have released the old activation on the licensing server or confirmed that it no longer exists.', '@@DOMAIN@@' ); ?></label></p>
+				<button class="button" name="@@PREFIX@@_blm_operation" value="forget"><?php esc_html_e( 'Clear saved license credentials', '@@DOMAIN@@' ); ?></button>
+			</form>
+		<?php endif; ?>
+		<p><?php esc_html_e( 'License credentials are encrypted in the local database using configuration-held secrets. Protect backups and keep the original encryption key. Release an activation before transferring or uninstalling this software.', '@@DOMAIN@@' ); ?></p>
+	</div>
+	<?php
+}

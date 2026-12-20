@@ -1,0 +1,50 @@
+BYTARIA LICENSING MANAGER — GENERAL PHP GUIDED INTEGRATION
+
+Minimum PHP 7.4 (64-bit). This bundle is the configured core SDK,
+not a complete application-specific integration. You must implement storage,
+transport, installation identity, activation UI, scheduling and enforcement.
+Keep your original source and work in a disposable copy.
+
+The generated bundle, including SDK, adapter, guide and client contract, is MIT (see LICENSE.txt). Preserve the copyright and permission notice. Your own software is not relicensed by this integration; comply with its independent obligations.
+
+1. Copy the @@PREFIX@@-blm-integration directory into your project.
+   require_once __DIR__ . '/@@PREFIX@@-blm-integration/license.php';
+
+2. Implement the Storage interface from sdk/src/Client.php: exclusive durable
+   lock across processes, atomic writes and exceptions on persistence errors.
+   Encrypt credentials and cached entitlement at rest with authenticated
+   encryption and a separately protected key. The core does not supply storage.
+   Implement a callable transport per sdk/README.md and client-contract.txt.
+   HTTPS, peer/hostname validation, no redirects, bounded timeout and response
+   size, and no secret logging are required. Use a stable BLM-compatible
+   installation URL; arbitrary desktop IDs are not supported by this release.
+
+   $client = @@PREFIX@@_blm_client( $storage, $transport, $installation_url );
+
+3. Scope: @@SCOPE@@
+   In your authenticated, authorized, CSRF-protected activation handler call
+   $client->activate($key). For every licensed execution path call check():
+   if (!$client->check()['entitled']) { /* return an appropriate denial */ }
+   Never rely solely on UI changes or status(). Schedule periodic check() calls,
+   provide validate_now(), deactivate(), and a carefully confirmed reconciliation
+   action. Never store or log credentials in URLs. Preserve customer data.
+
+4. Use a dedicated test product key for @@PRODUCT_LABEL@@ and a disposable client.
+   Verify no key, valid key, wrong product, slot limit, suspension, reactivation,
+   permanent revocation, release, renewal, expiry, outage/grace and recovery.
+   Verify retry after a lost activation response, multiple simultaneous clients,
+   state-preserving updates and all actual licensed execution boundaries.
+   Keep the server URL, product and storage identity stable across releases.
+
+5. Follow the SDK README and client contract for security, storage and diagnostic
+   codes. You must review your implementation; a successful server response
+   alone cannot prove enforcement. Do not deploy your integration to production before verification.
+
+Expiry reminders: call expiry_reminder() on the SDK client and display the returned level and remaining days in your own interface. This is a local snapshot, not an authority request. See sdk/README.md for thresholds and limitations.
+
+Automatic validation: configured for @@MINUTES@@ minutes. The publisher controls this
+interval in generated source. Distribute the updated bundle with the same prefix
+and product identity to change it. One minute is for testing; daily is recommended
+for typical production use. Successful checks are spread with earlier jitter;
+known expiry and Retry-After are still enforced. WordPress cron depends on traffic
+or real system cron; general PHP applications must schedule check() themselves.

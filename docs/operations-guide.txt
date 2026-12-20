@@ -1,0 +1,282 @@
+=== Bytaria Licensing Manager ===
+Contributors: bytaria
+Tags: licensing, license manager, software licensing, activations
+Requires at least: 6.2
+Tested up to: 7.2
+Requires PHP: 7.4
+Stable tag: 1.0.1
+License: GPL-2.0-or-later
+License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+
+Independent, self-hosted software license management for developers. No WooCommerce or third-party licensing service required.
+
+== Description ==
+
+**Independent software licensing — no WooCommerce required.** Bytaria Licensing Manager turns your WordPress installation into a self-hosted licensing authority for your own software. There is no external licensing account, monthly licensing service, or WooCommerce dependency.
+
+Create products, issue and recover software license keys, manage activation allowances, handle suspensions, revocations and manual renewals, and validate installations through a JSON REST API. The built-in Integration Wizard prepares a configured client SDK and guided installation package for developers. Your software must explicitly apply entitlement checks to its licensed functionality; the wizard does not modify existing code automatically.
+
+The activation allowance is set for each license. The Licenses table shows used / allowed registered slots. Click the count to open the corresponding Activations records. These are server registrations, not evidence that the client is online or currently entitled. Explicit client deactivation or an administrator release removes the registration; ordinary WordPress plugin deactivation does not release a slot. The Audit tab records activation and release events, not every validation request. There are no edition-based limits on the server's included features or records.
+
+== Installation ==
+
+1. Back up the WordPress database and install or replace the existing plugin ZIP.
+2. Activate the plugin, then open Licensing Manager. On a multisite network, use the dashboard of the site that owns the licenses. Network activation schedules bounded batches on the network main site and provisions new sites. An in-place update verifies and upgrades a subsite when its dashboard is opened or by background provisioning. REST never performs DDL and returns schema_unavailable until migration is ready.
+3. Use HTTPS for keys, backups and REST API calls. If a reverse proxy terminates TLS, configure WordPress to recognize HTTPS using trusted proxy configuration. Exclude the licensing namespace and credential-bearing admin responses from caching and request-body logging. Apply additional request limits and body-size limits at the edge for public installations.
+
+4. Open Data and privacy and configure the dedicated recovery secret before issuing or replacing keys. See Recovery and restoration below.
+
+For a new single-site installation, use the generated BLMF_RECOVERY_KEY definition. For multisite, use one BLMF_RECOVERY_KEYS array keyed by WordPress site ID, with a different random 256-bit hexadecimal secret for each independent vault. Merge new site entries into the existing definition; never define it twice or overwrite a sibling site's secret. Keep each original secret in a separate protected backup. For restoration use the original source secret in the destination site's mapping, before initialization.
+
+Tables use InnoDB with stock mysqli wpdb, 64-bit PHP, a single writer, advisory lock support and DDL permissions. Schema 4 adds an encrypted recovery vault to the existing credential-operation journal. It requires no external cache. Existing foundation rows are retained. If an installation still uses an identity from an older normalization policy, release the old slot and reactivate with its current canonical URL. The product slug is ASCII, with letters, numbers, hyphens and underscores.
+
+== Developer integration ==
+
+This release includes SDK 0.1.7 source in integration-sdk/ with a WordPress transport and storage adapter. Copy it into your separately distributed application and follow integration-sdk/README.md. WordPress client state is encrypted with AES-256-GCM using configuration-held key material; review the independent storage key and key retention requirements in the SDK README. General PHP callers must supply secure storage. Open Integration Wizard, enter a registered product slug, select WordPress or general PHP, supply a unique stable prefix and (for WordPress) your plugin text domain, review the configuration and download the generated source bundle. WordPress bundles include an activation screen and scheduling adapter; general PHP bundles require your own storage and transport. Copy the folder into your project and follow START-HERE.txt. No customer credentials are included, and the wizard neither uploads nor modifies source. The SDK requires HTTPS path-based REST routing. Test on disposable installations with synthetic credentials. The separate BITL Basic fixture and regression suite are development tools, not part of this server plugin.
+
+== REST API ==
+
+POST application/json to the site-specific /wp-json/blmf/v1/activate route with license_key, product (the slug), and site_url. Generate and persist a 64-hex activation token before the first request, send it on activation, and reuse it for retries. Store credentials securely; see client-contract.txt. POST the same fields plus activation_token to /validate or /deactivate in that namespace. Pass credentials in the JSON body only. The server returns private, no-store responses.
+
+A site URL is an absolute HTTP or HTTPS URL without user information, query or fragment. Use ASCII or Punycode for hostnames and percent-encoding for non-ASCII paths. Scheme, host, default port, trailing slash and unreserved percent escapes are normalized. Scheme changes, non-default ports and different subdirectories represent distinct site identities. Dot segments, encoded slashes and ambiguous repeated separators are rejected. The URL is an identifier and is never fetched. Native device identifiers are not supported by this version.
+
+License verification uses key hashes and activation token hashes. Recoverable current license keys are also stored in an authenticated, encrypted recovery vault. Configure the dedicated recovery secret before issuing or replacing keys. Successful issuance, replacement and recovery receipts display the license ID, key and committed recovery reference together. Save these securely. An authorized administrator can recover eligible current keys with their saved operation reference. Expiry is UTC. Renew a timed license manually by 1, 3 or 6 calendar months, 1 year (12 calendar months), or a custom 1–3,650 days. The extension starts from the later of current expiry or current UTC time. Calendar months clamp to the last day of the target month, preserving the UTC time. Use a unique reference for each new renewal. Retrying the same reference does not extend the license again; explicit durations that produce a different expiry are rejected. Historical annual renewals retain their recorded dates. Revocation is permanent. Key replacement invalidates all activations. A transient database lock timeout or deadlock returns database_busy and HTTP 503. A request exceeding the limit returns HTTP 429. Respect Retry-After for either response.
+
+The API uses 4,096 fixed per-site buckets per quota group, with 600 validation requests and 120 combined activation/deactivation requests per bucket per minute. For a protected origin only, define BLMF_PROTECTED_ORIGIN as boolean true in wp-config.php after verifying that upstream rate and body limits protect validation and direct origin bypass is closed. This skips BLM rate writes for validation only. No raw address is stored. Forwarding headers do not affect bucketing. Behind a reverse proxy, the immediate peer address may be shared by many callers. Configure appropriate edge protection and account for shared peers when setting deployment capacity. A 4 KiB JSON body limit applies inside WordPress.
+
+== Data and privacy ==
+
+Site data is stored locally in the site's own tables. No registration, telemetry, or outbound licensing service is required. Renewal references should use opaque values without personal or payment details. The plugin adds suggested privacy policy text to WordPress.
+
+Data and privacy separates Create full backup, Restore from full backup and Download site data (JSON). A full backup (.blmf) contains all eight licensing tables, including the encrypted recovery vault and its identity row, plus the audit retention policy. The versioned file is authenticated with a key derived from the separately configured BLM recovery secret. It does not contain that secret, plaintext license keys, activation tokens, WordPress passwords or authentication salts. The complete file is not encrypted: site URLs, reference details, credential hashes and other records remain sensitive. Store the file securely outside the web server and keep a separate protected copy of the original recovery secret. The ordinary six-table JSON site-data export excludes the vault and is not a restore file.
+
+Manual backup and restoration are available without payment or third-party services. The backup reminder defaults to every seven days; choose one, seven, fourteen or thirty days, disable reminders or snooze for a day. Reminders are displayed in the plugin administration area when licensing records exist and a recent full backup is not recorded. A successful restoration uses the verified backup creation date, not the restoration date, to determine whether a reminder is due. The last-generated timestamp remains distinct from the restored snapshot date. The backup success notice confirms generation and initiation of the browser download, not that the file was saved. No backups are scheduled or transmitted automatically. The reminder preferences and uninstall deletion preference are installation-local and are not imported from the source.
+
+Audit retention defaults to keeping all audit entries. Set the retention in days to enable daily deletion in batches of up to 1,000 entries, with bounded continuation when needed. The data screen reports the last attempt. WordPress cron must be running. The retention job only deletes audit entries. Products, licenses, activations, renewal records and credential recovery metadata are retained independently. Rate counters age out logically every minute and use a fixed-size table. A random non-autoloaded site-local limiter key is provisioned during installation, separate from credential encryption; it is not included in portable backup data.
+
+Deactivation keeps licensing data. Uninstall keeps it by default. Sites can explicitly opt in to permanent deletion under Data and privacy, with network-plugin capability required on multisite. Each site's preference applies independently. Deleting an entire subsite via WordPress also removes that site's licensing tables when the plugin is loaded. Back up before destructive operations. The plugin never edits wp-config.php; after deliberately deleting all data, remove the corresponding recovery secret from live configuration manually only when it is no longer needed. Keep any necessary recovery backups securely.
+
+== Recovery and restoration ==
+
+See client-contract.txt for status codes, activation retry credentials, and administrative recovery. Back up the site's database and protected WordPress configuration before upgrading.
+
+Portable recovery requires PHP OpenSSL with AES-256-GCM support. In Data and privacy, generate a new 256-bit recovery secret only for a new vault, add the displayed constant to wp-config.php before WordPress loads, and initialize the vault. On multisite, use a separate random secret for each site in the BLMF_RECOVERY_KEYS mapping, keyed by its current site ID. Do not define the mapping twice. Keep a secure separate backup of the secret. Never share it, put it in support logs, or replace it when restoring an existing vault. The plugin does not write wp-config.php, and it does not store the secret in the database. Existing client verification does not require this secret.
+
+Legacy test licenses without an encrypted vault record cannot be reconstructed. Their records and existing credential validation remain unchanged. If a key is lost, explicitly reconcile its activations and replace it. For disposable pre-release testing installations, reissue fresh test credentials instead of attempting legacy reconstruction.
+
+For portable restoration, copy all eight BLM database tables, including the recovery table, and relevant site options from a consistent database backup. Configure the original BLMF_RECOVERY_KEY (or corresponding multisite mapping entry) separately on the destination. Do not copy WordPress authentication salts solely for BLM recovery. The recovery table's row with ID 0 is the vault identity (including a reserved historical cursor), not a license; preserve it. The vault is bound to the dedicated secret, not the database prefix, WordPress salt or site URL. License IDs and operation references must remain unchanged. The secret and encrypted recovery table together can recover license keys, so protect both and store their backups separately. A wrong or missing secret blocks administrative credential operations on an initialized vault, but existing client validation remains available. Do not initialize a new vault over missing recovery data. Restore the complete original vault and secret. There is no automatic secret rotation or vault merging. Use the native full-backup restoration described below.
+
+Do not downgrade the plugin alone after schema migration. To roll back, restore the matching pre-upgrade database and code together in isolated staging; reconcile any post-upgrade license changes before returning to production.
+
+Native restoration:
+
+1. On the source, verify original recovery references. Create a full backup under Data and privacy. The source must have an initialized vault and matching recovery secret. If the backup includes non-revoked licenses without portable recovery, their records are preserved but those keys cannot be reconstructed by this release. The preview warns about such records.
+2. Install the matching schema version on an empty destination. Configure the original BLM recovery secret separately; do not initialize a new vault. On multisite, configure the destination site ID mapping. Do not copy WordPress authentication salts or change the destination prefix.
+3. Pause licensing traffic, scheduled jobs and other administrators on the destination. Select the .blmf backup, verify and preview it. Check source, creation time, destination URL and record counts. Select the exact same file again, type the destination URL and explicitly confirm. A confirmation is bound to the previewed file, destination and administrator session. PHP's request-scoped temporary upload is not retained by the plugin.
+4. Restoration accepts empty licensing tables only (temporary rate counters may be replaced). It does not execute uploaded SQL, drop tables, merge populated data or initialize a new recovery secret. All imported fields and the retention policy are restored within one InnoDB transaction; original IDs and stored credential material are retained. The importer validates format, keyed authentication, field types, row counts, relationships, encrypted keys and a complete pre-commit read-back fingerprint. A failed validation or write rolls back the transaction; an uncertain commit is reported separately. MySQL may advance auto-increment counters even after rollback; unused historical ID gaps are not restored. The WordPress options table must also use InnoDB. Destination reminder, uninstall and authentication preferences remain local.
+5. Verify the schema, counts, recovery vault and a sample of existing activations and original recovery references before reopening the authority to clients. Historical restores can roll back revocations and renewals. Reconcile changes made after the snapshot. Confirm the retention policy and scheduled jobs. If the outcome is uncertain, inspect the destination before retrying.
+
+The native workflow is bounded to 32 MiB, 250,000 records, 16 KiB per record and the server's own upload and execution limits. It uses bounded streaming reads and batched writes; restore is a single transaction rather than a resumable partial import. These are operational safeguards, not limits on the licensing server's record capacity. Use a consistent database backup (all eight tables and relevant options) and the separate recovery secret for larger datasets, missing or unavailable vault configuration, or hosting limits. Keep the existing SQL restoration option as an independent recovery route. Restore into isolated staging first. The ordinary JSON data export is not an import format.
+
+If uninstall deletion fails after starting, correct the database problem and retry uninstall. An existing cleanup marker prevents the plugin from reopening the partial database. Only finish previously authorized deletion if the affected site's data is disposable or securely backed up.
+
+== Frequently Asked Questions ==
+
+= Does this need WooCommerce or a licensing service account? =
+
+No. This plugin runs the license authority on your own WordPress installation. It does not connect to WooCommerce or any third-party licensing provider.
+
+= Does it add licensing to my software automatically? =
+
+No. The built-in Integration Wizard generates configured source, an SDK and instructions. Your client application must implement enforcement at its protected entry points. See client-contract.txt.
+
+= Is the Free server limited to a trial, feature cap or subscription? =
+
+No. The server is functional without any license or payment. Operators choose activation allowances for the software products they issue licenses for. The REST rate limits are abuse protections, not commercial edition limits.
+
+= Which recovery reference should I use? =
+
+Use the committed reference displayed on the successful issuance, replacement or recovery receipt for the current key. Save the pending reference before submitting for recovery or retry if the response is interrupted. A newly loaded form creates a new pending reference; the Manage panel does not display the previous key's reference. An administrator with secure database access can look up completed operation references in the site's blmf_operations table by license ID. Treat these references and the database backup as sensitive. The recovery panel only returns the current eligible key; obsolete or revoked keys are not recoverable. Do not replace a key merely to recover a missing reference.
+
+= How do I find a specific license ID? =
+
+Choose License ID in the search field selector and enter the exact numeric ID. All searchable fields may also match a key suffix or another numeric field, so it can return additional records. Combine with product or status filters if needed.
+
+= Why can Plugin Check flag direct database queries? =
+
+The plugin owns transactional licensing tables, so consistent activations, revocations and data snapshots require direct prepared SQL rather than cached WordPress posts. The authorized backup and ordinary data export use managed, seekable temporary streams assembled under a consistent database snapshot and then delivered as no-store downloads. It may spill to the operating system temporary directory but never creates a persistent backup in WordPress uploads or other web-accessible directories. Direct prepared database queries still require review in addition to static scanner results.
+
+== Changelog ==
+
+= 1.0.1 =
+* Remove authentication-secret dependencies, require an independent client storage key, and sanitize recognized admin request fields before dispatch.
+* Show the committed recovery reference, license ID and key together on successful credential receipts; distinguish pending form references.
+* Request a fresh activation evidence snapshot for every wizard connection check and display its UTC check time.
+* Show registered slots used / allowed, link to exact activation records, and clarify wizard setup, verification and release instructions.
+
+= 1.0.0 =
+* Initial public release: self-hosted licensing, integration wizard, SDK 0.1.6, activation and renewal management, backup and recovery.
+* Finalize release documentation and WordPress 7.2 compatibility metadata. No licensing protocol or database schema changes.
+
+= 0.9.7 =
+* Complete remaining PHP documentation and formatting corrections; no licensing behavior changes.
+
+= 0.9.6 =
+* Coding standards and developer documentation maintenance; clarify recovery secret retention and safe SDK updates. Preserve licensing protocol, schema and credential formats.
+
+= 0.9.5 =
+* Separate licensing scope for the reusable SDK and integration output; add explicit MIT notices to generated bundles. Licensing-only revision; no API or database changes.
+
+= 0.9.4 =
+* Encrypt WordPress client state at rest; migrate existing credentials under lock. Align integration and security documentation.
+
+= 0.9.3 =
+* Document the static-analysis exception for the prepared directory row query; no SQL execution changes.
+
+= 0.9.2 =
+* Validate complete directory query placeholder counts before execution; preserve bound values, search and pagination.
+
+= 0.9.1 =
+* Correct diagnostic translation placeholders and directory query argument handling; align tested WordPress version and supporting documentation.
+
+= 0.9.0 =
+* Canonical public plugin name, folder and text domain; preserve schema 4, existing tables and REST namespace. SDK 0.1.5 fixes URL parser portability and direct access protection.
+
+= 0.5.5 =
+* Publisher-configured automatic validation from one minute (testing) to 24 hours (recommended); SDK 0.1.4 and adaptive WordPress scheduling. Existing clients require an updated integration bundle. No server API or schema changes.
+
+= 0.5.4 =
+* Clarify configuration identifiers, folder placement, setup and callback examples, ZIP packaging and connection verification instructions. No licensing engine or SDK change.
+
+= 0.5.3 =
+* Preserve wizard review and license ID on receipt return; resume reviewed configurations within the same browser tab.
+* Return to the relevant stage after review and activation checks. Validate test issuance against the reviewed product and date.
+* Add read-only license directory filters for expiry within 7 or 30 days.
+* SDK 0.1.3 provides local expiry reminders and generated WordPress administrator notices. Existing client integrations must update their SDK and adapter to receive these notices.
+
+= 0.5.2 =
+* Expanded wizard with disposable test license issuance, activation evidence, developer checklist and troubleshooting. Theme-aware standalone receipts and independent clipboard feedback.
+
+= 0.5.1 =
+* Improve wizard step layout, field explanations and copyable setup and entitlement examples.
+* Expand integration guidance for modular plugins, authorized AJAX and background tasks.
+* Preserve the SDK and licensing server behavior.
+
+= 0.5.0 =
+* Built-in guided integration preview for WordPress and general PHP, using SDK 0.1.2.
+* Configured source ZIP, activation screen starter, enforcement instructions and verification checklist.
+* No licensing engine or database schema changes.
+
+= 0.4.1 =
+* Add flexible manual renewal periods and calendar-aware expiry calculation, without a schema or REST API change.
+* Bundle SDK 0.1.2 with manual validation, safe repeated deactivation and existing-state compatibility.
+* The guided integration wizard remains pending.
+
+= 0.4.0 =
+* Development milestone: add readable SDK 0.1.0 source and integration instructions for WordPress developers. The SDK is not executed by the authority.
+* Preserve server database schema, recovery, backup format and REST behavior. The guided integration wizard and production SDK certification are pending.
+
+= 0.3.19 =
+* Add visible full-backup generation feedback and prevent repeat submissions while the request is in progress.
+* Suppress backup reminders for empty licensing installations and use the verified snapshot date after restoration.
+* Clarify administrative guidance, recovery references, backup and restoration errors, and support information.
+* Preserve the native backup format, database schema, recovery cryptography and public licensing API.
+
+= 0.3.18 =
+* Add authenticated, versioned full manual backup and empty-destination restoration, including the encrypted recovery vault and portable audit retention policy.
+* Keep the ordinary JSON site-data export separate; label the download and explain its limitations.
+* Add optional periodic backup reminders, last-generated timestamp and 24-hour snooze.
+* Improve recovery status, conversion counters, warning and completion messages, and prevent repeated migration form submissions while a request is in progress.
+* Preserve schema 4 and the licensing engine, recovery cryptography and REST contract; no scheduled backup agent or premium code included.
+
+= 0.3.17 =
+* Separate administrative key recovery from WordPress authentication secrets using a dedicated externally configured recovery secret and an authenticated encrypted vault.
+* Add a resumable, hash-verified conversion for recoverable legacy credentials without changing existing client credentials.
+* Block issuance and replacement until the recovery vault is configured; preserve the public REST contract.
+* Add the recovery table to schema verification and opt-in data removal; document complete backup and restoration requirements.
+
+= 0.3.16 =
+* Add compact directory statistics, product-specific license totals, and an expired license filter.
+* Add explicit search fields, exact numeric ID lookup, record ranges, reset filters, and direct page navigation.
+* Add selectable 25, 50 and 100 record page sizes, with an explicit per-user preference and a default of 50.
+* Keep identifier columns readable without wrapping; no licensing schema or validation endpoint changes.
+
+= 0.3.15 =
+* Add a dedicated Report a bug tab with manual support email contact and opt-in, copyable minimal environment details.
+* Keep bug reporting accessible even if the licensing schema is unavailable; never upload logs, keys, URLs or customer records automatically.
+* Update the dashboard stylesheet cache version.
+
+= 0.3.14 =
+* Combined the admin listing SQL and direct-database coding-standard annotations so all three applicable rules attach to the actual query lines. No SQL or runtime behavior changes.
+
+= 0.3.13 =
+* Document why 25 custom-table, transactional, and opt-in uninstall operations use direct SQL without persistent caches; no database execution logic changed.
+
+= 0.3.13 =
+* Keep mutating POST data behind explicit capability and nonce checks; separate read-only GET dashboard filters.
+
+
+= 0.3.11 =
+* Restore compact, fully parameterized listing SQL and document two narrowly scoped static-analysis exceptions. No database query semantics or licensing behavior changed.
+
+
+= 0.3.9 =
+* Refactor admin list queries to build COUNT, projection, search, filter and pagination from individually prepared SQL fragments, preserving existing query semantics.
+* Audit nonce-protected administrative mutations, read-only filters and the deliberately uncached transactional tables before WordPress.org submission.
+
+
+= 0.3.8 =
+* Rename the public plugin to Bytaria Licensing Manager, retaining the Free package identifiers and compatibility.
+* Replace raw PHP backup stream functions with a managed temporary stream while retaining transactional snapshot, chunked output and automatic cleanup.
+* Handle partial stream writes and backup stream creation failures without sending an incomplete download.
+
+
+= 0.3.7 =
+* Clarified standalone licensing-server behavior and distinguished client-side licensing rules from server edition limits.
+* Improved schema-engine query placeholder clarity without changing its result or database behavior.
+* Aligned privacy policy attribution with the final public plugin name.
+* Retained private transactional backup streaming and documented the reason in the submission materials.
+
+
+= 0.3.6 =
+* Use the numerical MySQLi error property on the existing transaction connection instead of the restricted mysqli_errno() call.
+* Explicitly cast the exception error-code argument to integer without changing database error classification.
+* Preserve the private in-memory backup export and prepared transactional queries; document scanner exceptions for review.
+
+
+= 0.3.5 =
+* Clarified the independent, self-hosted purpose and lack of WooCommerce dependency in plugin metadata and readme.
+* Documented the intentional transactional database and secure temporary-stream export code for submission review.
+* Added tested WordPress version metadata after staging on WordPress 7.1.x.
+
+
+= 0.3.4 =
+* Extended the selected light or dark palette across the licensing admin content area while keeping working controls compact.
+* Simplified the admin-facing name to Licensing Manager and removed the redundant header label.
+* Preserved all existing Free identifiers, data tables and REST endpoints.
+
+
+= 0.3.3 =
+* Compact dashboard proportions and inline appearance control; align both themes with the Fusion palette.
+
+
+= 0.3.2 =
+* Refined the dashboard information hierarchy, records workspace and form layouts.
+* Improved responsive spacing, table readability, active navigation and theme presentation.
+
+
+= 0.3.1 =
+* Restored the Fusion dashboard with responsive cards, a persistent appearance control and accessible navigation.
+* Aligned distribution metadata and recovery documentation for WordPress.org review.
+
+= 0.3.0 =
+* Added replay-safe activation, key recovery references and idempotent renewal.
+* Separated validation and mutation quotas and added protected-origin validation.
+* Added serialized schema readiness, resumable network provisioning and retention continuation.
+* Added exact ID lookup and a pagination anchor against newly inserted rows.
+
+
+= 0.2.0 =
+* Added site-local schema verification, multisite provisioning and uninstall preferences.
+* Hardened transaction handling, REST credential transport, abuse protection and site URL validation.
+* Added searchable, filtered management pages, audit retention and private data export.
